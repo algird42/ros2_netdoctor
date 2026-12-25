@@ -9,11 +9,11 @@ import rclpy
 from ros2cli.command import CommandExtension
 
 from .dds import profiles
-from .network import collect
 from .rules import diagnose
 
 
 def snapshot(env, show=False, peer=None):
+    from .network import collect
     data = collect(show, peer)
     rows = data['interfaces']
     rmw = rclpy.get_rmw_implementation_identifier()
@@ -78,17 +78,33 @@ def render(data):
 
 
 class NetworkDoctor(CommandExtension):
-    """Inspect the local ROS 2 network environment."""
+    """Diagnose local settings or test a ROS 2 peer."""
 
     def add_arguments(self, parser, cli_name):
-        parser.add_argument('action', choices=['local'], help='Inspect local network and DDS')
-        parser.add_argument('--json', action='store_true', help='Print JSON')
-        parser.add_argument('--show-addresses', action='store_true',
-                            help='Include IP addresses and gateways in the report')
-        parser.add_argument('--peer', type=ipaddress.IPv4Address,
-                            help='Look up the kernel route to a numeric IPv4 address offline')
+        actions = parser.add_subparsers(dest='action', required=True)
+        local = actions.add_parser('local', help='Inspect local network and DDS')
+        local.add_argument('--show-addresses', action='store_true',
+                           help='Include IP addresses and gateways in the report')
+        local.add_argument('--peer', type=ipaddress.IPv4Address,
+                           help='Look up the kernel route to an IPv4 address offline')
+        agent = actions.add_parser('agent', help='Accept one authenticated test')
+        agent.add_argument('--bind', type=ipaddress.IPv4Address, default='127.0.0.1')
+        agent.add_argument('--timeout', type=int, default=60, help='Seconds to wait for a client')
+        test = actions.add_parser('test', help='Test a running Network Doctor agent')
+        test.add_argument('host', type=ipaddress.IPv4Address)
+        for action in (agent, test):
+            action.add_argument('--port', type=int, default=45800)
+        for action in (local, agent, test):
+            action.add_argument('--json', action='store_true', help='Print JSON')
 
     def main(self, *, parser, args):
+        if args.action != 'local':
+            from .peer import run_peer
+            if not 1024 <= args.port <= 65534:
+                parser.error('port must be 1024..65534')
+            if args.action == 'agent' and not 1 <= args.timeout <= 3600:
+                parser.error('timeout must be 1..3600 seconds')
+            return run_peer(args)
         data = snapshot(os.environ, args.show_addresses, args.peer)
         if args.json:
             print(json.dumps(data, indent=2))
