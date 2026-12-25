@@ -1,0 +1,27 @@
+name: Jazzy
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    container: ros:jazzy-ros-base
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install test dependencies
+        run: |
+          apt-get update
+          apt-get install -y python3-colcon-common-extensions python3-pytest python3-psutil
+      - name: Build and test
+        run: |
+          source scripts/env.bash
+          colcon build
+          source scripts/env.bash
+          ros2 netdoctor local --json | python3 -m json.tool
+          colcon test --return-code-on-test-failure
+      - name: Show results
+        if: always()
+        run: colcon test-result --verbose
