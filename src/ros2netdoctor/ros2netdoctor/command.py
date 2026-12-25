@@ -1,51 +1,97 @@
-"""Read-only ROS 2 environment snapshot. No discovery or peer traffic."""
+"""Read-only ROS 2 network diagnostics."""
 
+import ipaddress
 import json
 import os
 import platform
 
-import psutil
 import rclpy
 from ros2cli.command import CommandExtension
 
+from .dds import profiles
+from .network import collect
+from .rules import diagnose
 
-def snapshot(env):
-    """Allowlist settings so the report excludes addresses and profile contents."""
-    try:
-        interfaces = sorted(
-            name for name, info in psutil.net_if_stats().items() if info.isup
-        )
-    except OSError:
-        interfaces = None
-    return {
+
+def snapshot(env, show=False, peer=None):
+    data = collect(show, peer)
+    rows = data['interfaces']
+    rmw = rclpy.get_rmw_implementation_identifier()
+    hints = {}
+    data.update({
         'ros_distro': env.get('ROS_DISTRO', 'unknown'),
         'python': platform.python_version(),
-        'rmw': rclpy.get_rmw_implementation_identifier(),
+        'rmw': rmw,
         'domain_id': env.get('ROS_DOMAIN_ID') or '0',
         'discovery_range': env.get('ROS_AUTOMATIC_DISCOVERY_RANGE') or 'unset',
         'localhost_only': env.get('ROS_LOCALHOST_ONLY') or 'unset',
         'static_peers_configured': bool(env.get('ROS_STATIC_PEERS')),
         'discovery_server_configured': bool(env.get('ROS_DISCOVERY_SERVER')),
-        'interfaces_up': interfaces,
-    }
+        'profiles': profiles(env, rmw, hints),
+        'profile_hints': hints,
+        'interfaces_up': None if rows is None else [r['name'] for r in rows if r['up']],
+    })
+    data['findings'] = diagnose(data)
+    return data
+
+
+def display(value):
+    if value is None:
+        return 'unavailable'
+    if isinstance(value, list):
+        return ', '.join(value) or 'none'
+    return str(value)
+
+
+def render(data):
+    print('ROS 2 / DDS')
+    for key in ('ros_distro', 'python', 'rmw', 'domain_id', 'discovery_range',
+                'localhost_only', 'static_peers_configured', 'discovery_server_configured'):
+        print(f'  {key:28} {data[key]}')
+    for key, value in data['profiles'].items():
+        print(f'  {key}: {value}')
+        if key in data['profile_hints']:
+            print('    XML elements: ' + ', '.join(data['profile_hints'][key]))
+    mode = 'addresses' if data['addresses_visible'] else 'address counts'
+    print(f'\nInterfaces ({mode})')
+    for row in data['interfaces'] or []:
+        state = 'UP' if row['up'] else 'DOWN'
+        kind = ' loopback' if row['loopback'] else ' possible tunnel' if row['tunnel'] else ''
+        print(f"  {row['name']:16} {state:4} MTU {row['mtu']:5} "
+              f"multicast={display(row['multicast'])} IPv4={display(row['ipv4'])} "
+              f"IPv6={display(row['ipv6'])}{kind}")
+    print('\nIPv4 routes (multicast lookup for 239.255.0.1)')
+    for key, entries in data['routes'].items():
+        if not entries:
+            print(f"  {key}: {'none' if entries == [] else 'unavailable'}")
+        for entry in entries or []:
+            print(f'  {key}: ' + ' '.join(f'{k}={v}' for k, v in entry.items()))
+    print('\nSocket buffers (bytes)')
+    for key, value in data['buffers_bytes'].items():
+        print(f'  {key:16} {display(value)}')
+    print('\nLocal findings')
+    for finding in data['findings']:
+        print("  [{level}] {code}  {message}".format(**finding))
+    if not data['findings']:
+        print('  No local issues detected.')
+    print('Peer connectivity and actual DDS traffic were not tested.')
 
 
 class NetworkDoctor(CommandExtension):
     """Inspect the local ROS 2 network environment."""
 
     def add_arguments(self, parser, cli_name):
-        parser.add_argument('action', choices=['local'], help='Show local settings')
+        parser.add_argument('action', choices=['local'], help='Inspect local network and DDS')
         parser.add_argument('--json', action='store_true', help='Print JSON')
+        parser.add_argument('--show-addresses', action='store_true',
+                            help='Include IP addresses and gateways in the report')
+        parser.add_argument('--peer', type=ipaddress.IPv4Address,
+                            help='Look up the kernel route to a numeric IPv4 address offline')
 
     def main(self, *, parser, args):
-        data = snapshot(os.environ)
+        data = snapshot(os.environ, args.show_addresses, args.peer)
         if args.json:
             print(json.dumps(data, indent=2))
         else:
-            for name, value in data.items():
-                if value is None:
-                    value = 'unavailable'
-                elif isinstance(value, list):
-                    value = ', '.join(value) or 'none'
-                print(f'{name:28} {value}')
-        return 0
+            render(data)
+        return int(any(item['level'] == 'FAIL' for item in data['findings']))
