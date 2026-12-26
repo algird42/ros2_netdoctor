@@ -21,6 +21,58 @@ ros2 netdoctor local --peer 192.0.2.10 --show-addresses
 The script prioritizes Ubuntu's Python in the current shell and loads the
 workspace overlay when available. No Docker daemon or root privileges are required.
 
+## Live network monitor
+
+```bash
+ros2 netdoctor monitor
+ros2 netdoctor monitor --watch /scan --watch /odom --interface wlp1s0
+ros2 netdoctor monitor --watch /scan --event-log session.jsonl
+ros2 netdoctor monitor --watch /scan --duration 15 --json > snapshot.json
+```
+
+Use a terminal of at least 64 columns by 14 rows. The monitor refreshes the
+ROS graph and network counters about once a second. It keeps 120 samples and
+the latest 200 events in memory. Graphs scale independently to the largest
+visible sample. The newest point is on the right.
+
+| Keys | Action |
+| --- | --- |
+| Tab or t / n / e | Switch between topics, nodes and the event log |
+| ↑ / ↓ or k / j | Move selection |
+| PgUp / PgDn, Home / End | Jump through the list |
+| Enter | Start or stop measuring the selected topic |
+| / then Enter, Esc | Filter this view, apply or clear the filter |
+| s or F6 | Cycle sorting by name, frequency, traffic, publishers or subscribers |
+| Space | Freeze the display while collection and logging continue |
+| ? or F1, q or F10 | Toggle help, quit |
+
+By default the monitor observes graph metadata without subscribing to
+application topics. Use Enter or repeat `--watch` to enable up to 16 raw
+BEST_EFFORT, VOLATILE subscriptions. This can increase traffic and activate
+lazy publishers. Source custom message packages before watching. The
+observer excludes its own endpoints and hides names with hidden ROS tokens.
+
+- RX/TX show system traffic in decimal Mbit/s, including non-ROS traffic.
+  The default sums non-loopback links and can count forwarded or tunneled
+  traffic twice. Use `--interface` for one device. DROPS are changes in
+  interface counters, not lost ROS messages.
+- ROS shows aggregate observed messages per second. Topic Mb/s counts
+  serialized bytes delivered to the monitor. AGE is seconds since the last
+  arrival. IDLE means no arrivals in the last interval, which can be normal.
+- `*` identifies watched topics. `!` flags incompatible publisher/reader QoS.
+  A single-type topic with at most 64 pairs is checked. Uncertain policies
+  do not raise a mismatch. Use `ros2 netdoctor topic /scan` for details.
+- Graph events describe differences between snapshots. Brief changes can be
+  missed. `--event-log` creates a new JSON Lines file and refuses to overwrite
+  an existing file. Events include names and timing, never message contents.
+- `--duration` limits collection to 1–86400 seconds. Interactive mode runs
+  until quit by default. `--json` defaults to five seconds and outputs the
+  final graph, current rates, recent graph history and events without a TTY.
+
+Run `bash scripts/docker-monitor-test.bash` to exercise a pseudo-terminal,
+an active publisher, a silent publisher, incompatible QoS, and a node exit
+on a disposable internal Docker network.
+
 ## Compare payload sizes and QoS
 
 Use a trusted test network. Build version 0.8 or later on both machines,
@@ -356,7 +408,7 @@ for six topic scenarios including incompatible QoS and unequal visibility. No ho
 ## Roadmap
 
 1. Compare two local reports offline, starting with domain and discovery settings.
-2. Monitor network and ROS graph changes over time.
+2. Stabilize the CLI and document the release compatibility matrix.
 
 See the [design](docs/design.md), [test scenarios](scenarios/README.md)
 and [workload profiles](profiles/README.md). Contributions with reproducible

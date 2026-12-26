@@ -87,6 +87,14 @@ class NetworkDoctor(CommandExtension):
                            help='Include IP addresses and gateways in the report')
         local.add_argument('--peer', type=ipaddress.IPv4Address,
                            help='Look up the kernel route to an IPv4 address offline')
+        monitor = actions.add_parser('monitor', help='Follow ROS graph events and live network rates')
+        monitor.add_argument('--watch', action='append', default=[], metavar='/TOPIC',
+                             help='Subscribe for live rate measurements (repeatable, up to 16)')
+        monitor.add_argument('--interface', metavar='NAME', help='Network counters for one interface')
+        monitor.add_argument('--event-log', metavar='PATH', help='Create a new JSON Lines event log')
+        monitor.add_argument('--duration', type=int, metavar='SEC',
+                             help='Stop after 1–86400 seconds (JSON default: 5)')
+        monitor.add_argument('--json', action='store_true', help='Print the final snapshot without a TUI')
         docker = actions.add_parser('docker', help='Inspect local Docker network, IPC and shared memory')
         docker.add_argument('container', nargs='?', help='Name or ID (default: list running containers)')
         docker.add_argument('--probe', action='store_true', help='Run a Python namespace and /dev/shm test')
@@ -132,6 +140,9 @@ class NetworkDoctor(CommandExtension):
             action.add_argument('--json', action='store_true', help='Print JSON')
 
     def main(self, *, parser, args):
+        if args.action == 'monitor':
+            from .monitor import run_monitor
+            return run_monitor(args)
         if args.action == 'docker':
             from .docker import run_docker
             return run_docker(args)
