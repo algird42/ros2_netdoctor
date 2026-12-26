@@ -21,6 +21,62 @@ ros2 netdoctor local --peer 192.0.2.10 --show-addresses
 The script prioritizes Ubuntu's Python in the current shell and loads the
 workspace overlay when available. No Docker daemon or root privileges are required.
 
+## Compare payload sizes and QoS
+
+Use a trusted test network. Build version 0.8 or later on both machines,
+set the same random `NETDOCTOR_KEY` as in [Test two peers](#test-two-peers)
+and start a fresh one-shot agent for each command. No Docker is required.
+
+```bash
+# On the robot (replace with its own IPv4 address)
+ros2 netdoctor agent --bind 192.0.2.10
+
+# On the workstation
+ros2 netdoctor sweep 192.0.2.10
+```
+
+The default sweep compares RELIABLE and BEST_EFFORT on six payload sizes
+(64 bytes, 1, 16, 64 and 256 KiB, 1 MiB), 20 measured messages per row at
+10 Hz. The default peak offered payload rate is about 84 Mbit/s. Start
+smaller on a busy link. For example:
+
+```bash
+ros2 netdoctor sweep 192.0.2.10 --sizes 64,1K,16K --count 10 --rate 5 --json
+ros2 netdoctor sweep 192.0.2.10 --sizes 64K,1M --qos reliable --direction reverse
+ros2 netdoctor sweep 192.0.2.10 --sizes 256K,1M --direction both --qos both
+```
+
+- Forward sends data from client to agent. Reverse swaps the roles.
+  Both directions run sequentially. Each row uses the same reliability
+  policy for data and short acknowledgments, with KEEP_LAST depth 10.
+  Policy order alternates at each size. One warm-up message per row is excluded.
+- Rx/Tx counts unique sequences at the receiver versus published samples.
+  Loss measures missing application messages after a 500 ms grace period.
+  It cannot establish how many IP packets were lost. ACK loss is separate.
+- Goodput is received payload bits per second of actual publishing time,
+  in decimal Mbit/s. It excludes the warm-up and grace period, acknowledgment
+  traffic, serialization overhead and retries. It is not link capacity.
+- RTT measures time from publishing a payload to receiving a short UInt64
+  acknowledgment on the sender's monotonic clock. It includes middleware,
+  Python and scheduling overhead. P50/P95/P99 use nearest rank on acknowledged
+  samples only. Jitter is their population standard deviation. Missing
+  values are null. Small samples make tail percentiles sensitive to outliers.
+- No endpoint match within five seconds produces NO_MATCH with zero sent.
+  Exit 0 means full delivery and acknowledgments, 1 indicates LOSS, ACK_LOSS
+  or NO_MATCH, and 2 indicates a request, control or execution error.
+  Results with exit 1 still contain measurements.
+
+Sizes are bytes, K = 1024 and M = 1048576. Both endpoints enforce 1–12
+sizes of 8 bytes to 4 MiB, 2–500 samples, 1–100 Hz, 100 Mbit/s offered
+payload per row, 256 MiB total including warm-ups, and 120 seconds of
+planned trials. Physical traffic can exceed the payload rate. A peer with
+the shared key can request a bounded sweep in either direction.
+
+Run `bash scripts/docker-sweep-test.bash` for the isolated two-container
+comparison, reversed large-size ordering, both directions and domain mismatch.
+Each run saves local JSON reports under `reports/sweep-*/`. These are excluded
+from Git. For best comparisons keep CPU load, network and middleware constant.
+
 ## Diagnose a Docker container on Linux
 
 Run from the host with Docker CLI access to a local Linux engine. Replace
@@ -201,7 +257,7 @@ event-driven topics.
 - Publisher joins and departures are polled about every 200 ms while sampling.
   A brief change can go undetected.
 
-For `--peer`, run a 0.4 agent with the shared key described below. Both
+For `--peer`, run a 0.4 or later agent with the shared key described below. Both
 sides inspect the requested topic before either subscribes. They exchange
 the topic name, domain, endpoint counts, publisher ID fingerprint, findings
 and sample statistics over authenticated plaintext. No message bodies are
@@ -300,7 +356,7 @@ for six topic scenarios including incompatible QoS and unequal visibility. No ho
 ## Roadmap
 
 1. Compare two local reports offline, starting with domain and discovery settings.
-2. Measure delivery by message size and rate, with explicit traffic limits.
+2. Monitor network and ROS graph changes over time.
 
 See the [design](docs/design.md), [test scenarios](scenarios/README.md)
 and [workload profiles](profiles/README.md). Contributions with reproducible

@@ -35,15 +35,23 @@ def direction(sender, receiver):
     return result
 
 
-def session(channel, port, request=None, device=None):
+def session(channel, port, request=None, device=None, sweep=None):
     local = settings()
     outbound = dict(local, topic=request) if request else local
+    if sweep is not None:
+        outbound = dict(local, sweep=sweep)
     remote = channel.exchange(b'settings', outbound)
     if channel.out == b'agent':
         request = remote.pop('topic', None)
+        sweep = remote.pop('sweep', None)
     if remote.keys() != local.keys() or any(
             type(remote[k]) is not type(v) for k, v in local.items()):
         raise ValueError('Incompatible peer settings')
+    if sweep is not None:
+        from .sweep import run
+        if request is not None:
+            raise ValueError('Conflicting requests')
+        return run(channel, sweep, local, remote)
     if request is not None:
         from .topic import diagnose_topic
         if not isinstance(request, dict):
@@ -82,6 +90,10 @@ def render_peer(report):
 
 def execute(args):
     request = None
+    sweep = None
+    if args.action == 'sweep':
+        from .sweep import plan
+        sweep = plan(args)
     if args.action == 'topic':
         from .topic import diagnose_topic, validate
         request = dict(name=args.name, seconds=0 if args.graph_only else args.duration)
@@ -92,7 +104,7 @@ def execute(args):
     if len(key) < 32:
         raise ValueError('Set NETDOCTOR_KEY on both hosts to the same random key (at least 32 bytes).')
     device = getattr(args, 'interface', None)
-    return connect(args, key, lambda channel, port: session(channel, port, request, device))
+    return connect(args, key, lambda channel, port: session(channel, port, request, device, sweep))
 
 
 def run_peer(args):
@@ -104,6 +116,11 @@ def run_peer(args):
         return 2
     if args.json:
         print(json.dumps(result, indent=2))
+    if 'sweep' in result:
+        from .sweep import render
+        if not args.json:
+            render(result)
+        return int(any(row['status'] != 'PASS' for row in result['rows']))
     if 'topic' in result:
         from .topic import render_topic, topic_status
         if not args.json:

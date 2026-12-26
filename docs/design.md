@@ -16,9 +16,14 @@ are exchanged before authentication. The protocol is plaintext. Session
 tokens distinguish directions and transports, and ROS topics are unique
 to the session. No remote commands or arbitrary destinations are accepted.
 
-## Future performance checks
+## Payload sweep
 
-Identify each test by session ID and direction. Count distinct sequence
-numbers after a warm-up period. Use a monotonic clock for round-trip time.
-Do not infer one-way latency from unsynchronized clocks. Report message
-delivery separately from transport packet loss.
+A session MAC supplies the ROS topic suffix. Data and ACK topics are separate
+for each direction and QoS. The first eight bytes of each UInt8MultiArray
+encode a row ID and sequence number, with sequence zero reserved for warm-up.
+The receiver ignores other rows, unexpected sizes and duplicate IDs.
+The sender paces each publication without catch-up bursts. An authenticated
+TCP barrier ends the sending window while the receiver continues spinning.
+After a short drain interval the receiver supplies its independent count,
+and the sender returns the metrics. A missing ROS acknowledgment does not
+erase evidence of reception. Neither endpoint needs synchronized wall time.

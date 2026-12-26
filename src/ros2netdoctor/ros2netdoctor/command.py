@@ -109,6 +109,15 @@ class NetworkDoctor(CommandExtension):
         agent.add_argument('--timeout', type=int, default=60, help='Seconds to wait for a client')
         test = actions.add_parser('test', help='Test a running Network Doctor agent')
         test.add_argument('host', type=ipaddress.IPv4Address)
+        sweep = actions.add_parser('sweep', help='Measure ROS payload delivery, goodput and RTT')
+        sweep.add_argument('host', type=ipaddress.IPv4Address, help='One-shot agent IPv4 address')
+        sweep.add_argument('--sizes', default='64,1K,16K,64K,256K,1M',
+                           help='Comma-separated payload bytes, K=1024, M=1048576')
+        sweep.add_argument('--rate', type=int, default=10, help='Messages per second (1–100)')
+        sweep.add_argument('--count', type=int, default=20, help='Measured messages per row (2–500)')
+        sweep.add_argument('--qos', choices=['both', 'reliable', 'best_effort'], default='both')
+        sweep.add_argument('--direction', choices=['forward', 'reverse', 'both'], default='forward',
+                           help='Forward sends from client to agent')
         topic = actions.add_parser('topic', help='Check endpoints, QoS and delivery on a topic')
         topic.add_argument('name', help='Fully qualified topic, e.g. /scan')
         topic.add_argument('--peer', dest='host', type=ipaddress.IPv4Address,
@@ -117,9 +126,9 @@ class NetworkDoctor(CommandExtension):
         mode.add_argument('--duration', type=int, choices=range(1, 6), default=3,
                           help='Sampling window in seconds (default 3)')
         mode.add_argument('--graph-only', action='store_true', help='Do not subscribe')
-        for action in (agent, test, topic, links):
+        for action in (agent, test, topic, links, sweep):
             action.add_argument('--port', type=int, default=45800)
-        for action in (local, daemon, agent, test, topic, links, docker):
+        for action in (local, daemon, agent, test, topic, links, docker, sweep):
             action.add_argument('--json', action='store_true', help='Print JSON')
 
     def main(self, *, parser, args):
