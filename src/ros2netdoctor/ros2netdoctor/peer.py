@@ -35,12 +35,20 @@ def direction(sender, receiver):
     return result
 
 
-def session(channel, port):
+def session(channel, port, request=None):
     local = settings()
-    remote = channel.exchange(b'settings', local)
+    outbound = dict(local, topic=request) if request else local
+    remote = channel.exchange(b'settings', outbound)
+    if channel.out == b'agent':
+        request = remote.pop('topic', None)
     if remote.keys() != local.keys() or any(
             type(remote[k]) is not type(v) for k, v in local.items()):
         raise ValueError('Incompatible peer settings')
+    if request is not None:
+        from .topic import diagnose_topic
+        if not isinstance(request, dict):
+            raise ValueError('Invalid topic request')
+        return diagnose_topic(request, channel)
     here = probe(channel, port)
     there = channel.exchange(b'results', here)
     if channel.out == b'agent':
@@ -72,18 +80,34 @@ def render_peer(report):
         print('Bidirectional ROS delivery was not confirmed within four seconds.')
 
 
+def execute(args):
+    request = None
+    if args.action == 'topic':
+        from .topic import diagnose_topic, validate
+        request = dict(name=args.name, seconds=0 if args.graph_only else args.duration)
+        validate(request)
+        if not args.host:
+            return diagnose_topic(request)
+    key = os.environ.get('NETDOCTOR_KEY', '').encode()
+    if len(key) < 32:
+        raise ValueError('Set NETDOCTOR_KEY on both hosts to the same random key (at least 32 bytes).')
+    return connect(args, key, lambda channel, port: session(channel, port, request))
+
+
 def run_peer(args):
     try:
-        key = os.environ.get('NETDOCTOR_KEY', '').encode()
-        if len(key) < 32:
-            raise ValueError('Set NETDOCTOR_KEY on both hosts to the same random key (at least 32 bytes).')
-        result = connect(args, key, session)
+        result = execute(args)
     except (OSError, RuntimeError, ValueError, KeyError, TypeError, RecursionError) as exc:
         error = str(exc) if isinstance(exc, (OSError, ValueError)) else 'Invalid peer data or ROS error'
         print(json.dumps({'error': error}) if args.json else f'[ERROR] {error}')
         return 2
     if args.json:
         print(json.dumps(result, indent=2))
-    else:
+    if 'topic' in result:
+        from .topic import render_topic, topic_status
+        if not args.json:
+            render_topic(result)
+        return topic_status(result)
+    if not args.json:
         render_peer(result)
     return 0 if result['ros_delivery'] else 1

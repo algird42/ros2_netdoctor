@@ -21,6 +21,48 @@ ros2 netdoctor local --peer 192.0.2.10 --show-addresses
 The script prioritizes Ubuntu's Python in the current shell and loads the
 workspace overlay when available. No Docker daemon or root privileges are required.
 
+## Diagnose a topic
+
+```bash
+ros2 netdoctor topic /scan
+ros2 netdoctor topic /scan --graph-only
+ros2 netdoctor topic /scan --duration 5 --json
+ros2 netdoctor topic /scan --peer 192.0.2.10 --json
+```
+
+Use an absolute topic name. After 1.5 seconds of discovery, Topic Doctor
+lists visible publishers and subscriptions, message types, available type
+hashes and QoS. It checks each same-type publisher/subscription pair with
+the middleware and prints up to ten incompatible or uncertain pairs.
+An unavailable type hash is unknown. Graph snapshots may miss late discovery.
+
+By default a temporary BEST_EFFORT, VOLATILE diagnostic subscription observes
+new messages for 3 seconds (range 1–5). Source the message package first.
+This creates traffic and may activate lazy publishers. Use `--graph-only`
+to skip sampling. A successful sample does not prove an application's own
+subscription works. A silent window can be normal for slow, latched or
+event-driven topics.
+
+- Hz is the aggregate arrival rate across publishers, using monotonic time
+  between the first and last samples. It requires at least two arrivals.
+- Mean header age compares nonzero `header.stamp` values with the observer's
+  wall clock. Interpret only with synchronized system clocks and compatible
+  timestamps. This includes processing time and is not network latency.
+- Publisher joins and departures are polled about every 200 ms while sampling.
+  A brief change can go undetected.
+
+For `--peer`, run a 0.4 agent with the shared key described below. Both
+sides inspect the requested topic before either subscribes. They exchange
+the topic name, domain, endpoint counts, publisher ID fingerprint, findings
+and sample statistics over authenticated plaintext. No message bodies are
+forwarded. Each side retains its own full endpoint list. The agent permits
+an authenticated client to request one topic, including a temporary
+subscription, so only share the key with trusted operators.
+
+Exit 1 indicates missing publishers, type/hash conflicts, incompatible QoS,
+unavailable sampling or no observed messages on either side. Other findings
+are advisory. Exit 2 indicates invocation or control errors.
+
 ## Test two peers
 
 Build and source the workspace on both machines. Generate a fresh random key
@@ -102,7 +144,8 @@ colcon test-result --verbose
 
 Run `bash scripts/docker-test.bash` with Docker, OpenSSL and Python 3 to
 build a temporary Jazzy image and check matching domains, different domains
-and wrong keys on an isolated bridge. No host ports are published.
+and wrong keys on an isolated bridge. Run `bash scripts/docker-topic-test.bash`
+for six topic scenarios including incompatible QoS and unequal visibility. No host ports are published.
 
 ## Roadmap
 

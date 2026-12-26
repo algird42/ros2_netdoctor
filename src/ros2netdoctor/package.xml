@@ -1,13 +1,14 @@
 <?xml version="1.0"?>
 <package format="3">
   <name>ros2netdoctor</name>
-  <version>0.3.0</version>
+  <version>0.4.0</version>
   <description>Local and peer network diagnostics for ROS 2.</description>
   <maintainer email="algird42@users.noreply.github.com">algird42</maintainer>
   <license>Apache-2.0</license>
   <exec_depend>ros2cli</exec_depend>
   <exec_depend>rclpy</exec_depend>
   <exec_depend>std_msgs</exec_depend>
+  <exec_depend>rosidl_runtime_py</exec_depend>
   <exec_depend>python3-psutil</exec_depend>
   <exec_depend>iproute2</exec_depend>
   <test_depend>python3-pytest</test_depend>

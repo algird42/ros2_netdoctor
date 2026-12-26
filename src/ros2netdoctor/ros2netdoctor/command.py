@@ -92,9 +92,17 @@ class NetworkDoctor(CommandExtension):
         agent.add_argument('--timeout', type=int, default=60, help='Seconds to wait for a client')
         test = actions.add_parser('test', help='Test a running Network Doctor agent')
         test.add_argument('host', type=ipaddress.IPv4Address)
-        for action in (agent, test):
+        topic = actions.add_parser('topic', help='Check endpoints, QoS and delivery on a topic')
+        topic.add_argument('name', help='Fully qualified topic, e.g. /scan')
+        topic.add_argument('--peer', dest='host', type=ipaddress.IPv4Address,
+                           help='Compare with an authenticated agent')
+        mode = topic.add_mutually_exclusive_group()
+        mode.add_argument('--duration', type=int, choices=range(1, 6), default=3,
+                          help='Sampling window in seconds (default 3)')
+        mode.add_argument('--graph-only', action='store_true', help='Do not subscribe')
+        for action in (agent, test, topic):
             action.add_argument('--port', type=int, default=45800)
-        for action in (local, agent, test):
+        for action in (local, agent, test, topic):
             action.add_argument('--json', action='store_true', help='Print JSON')
 
     def main(self, *, parser, args):
