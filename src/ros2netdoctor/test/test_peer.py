@@ -50,3 +50,13 @@ def test_channel(bad_key):
         else:
             assert agent.result() == {'agent': False}
             assert client.result() == {'agent': True}
+
+
+def test_invalid_probe(monkeypatch):
+    from types import SimpleNamespace
+    from ros2netdoctor import peer
+    monkeypatch.setattr(peer, 'probe', lambda *args: {})
+    channel = SimpleNamespace(out=b'client', exchange=lambda phase, value:
+                              value if phase == b'settings' else {'sent': 'invalid'})
+    with pytest.raises(ValueError, match='probe results'):
+        peer.session(channel, 45800)

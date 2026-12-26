@@ -12,11 +12,11 @@ import psutil
 def interfaces(show):
     try:
         stats = psutil.net_if_stats()
-    except OSError:
+    except (OSError, psutil.Error):
         return None
     try:
         addresses = psutil.net_if_addrs()
-    except OSError:
+    except (OSError, psutil.Error):
         addresses = None
     rows = []
     for name, stat in sorted(stats.items()):
@@ -42,6 +42,8 @@ def route(show, target=None, device=None):
     try:
         result = subprocess.run(command, capture_output=True, timeout=2, check=True)
         entries = json.loads(result.stdout)
+        if not isinstance(entries, list) or not all(isinstance(item, dict) for item in entries):
+            return None
     except (OSError, subprocess.SubprocessError, ValueError):
         return None
     keys = ['dev', 'metric', 'table', 'type']

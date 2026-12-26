@@ -62,3 +62,16 @@ def test_receiver_filters_duplicates_and_late_samples():
         link.receive(SimpleNamespace(data=array('B', struct.pack('!II', index, seq))))
     assert link.seen - {0} == {2}
     assert acks == [3 << 32, (3 << 32) + 2]
+
+
+@pytest.mark.parametrize('change', [
+    {'received': True}, {'acks': 4}, {'status': 'LOSS'}, {'extra': 0},
+    {'actual_hz': 'fast'}, {'jitter_ms': float('inf')}, {'rtt_p99_ms': -1}])
+def test_peer_metrics(change):
+    from ros2netdoctor.sweep import validate_metrics
+    row = metrics(64, 3, 3, 1, [1, 2, 3])
+    validate_metrics(row, 3, 3)
+    with pytest.raises(ValueError):
+        validate_metrics(dict(row, **change), 3, 3)
+    with pytest.raises(ValueError):
+        metrics(64, 3, True, 1, [])

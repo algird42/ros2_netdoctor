@@ -1,7 +1,7 @@
 # Design
 
-The first package, `src/ros2netdoctor`, registers a command through
-`ros2cli.command`. It inspects the local environment without creating a ROS node.
+The package `src/ros2netdoctor` registers a command through
+`ros2cli.command`. Only `local` is intended for passive configuration inspection.
 
 ## Peer checks
 
@@ -27,3 +27,22 @@ TCP barrier ends the sending window while the receiver continues spinning.
 After a short drain interval the receiver supplies its independent count,
 and the sender returns the metrics. A missing ROS acknowledgment does not
 erase evidence of reception. Neither endpoint needs synchronized wall time.
+
+## 1.0 release audit
+
+The review covers the CLI entry point, package metadata, runtime modules,
+tests and Docker workflows. These boundaries matter when interpreting a report.
+
+| Area | Checks and remaining limits |
+| --- | --- |
+| Local network and DDS XML | Treat unreadable interfaces and malformed route data as unavailable. Inspect bounded XML without DTDs. Vendor schema acceptance requires starting the matching middleware. |
+| Peer and sweep | Validate probe types, readiness, counters, acknowledgments and measurement fields before rendering. The receiver checks the sender's report against its own count. A trusted peer can still misreport its local timing. |
+| Topic and monitor | Exchange summary fields without message bodies. Validate counts and sample fields before printing. The graph is time-dependent and a temporary subscription can change the graph seen by other processes. |
+| Daemon | Compare repeated direct and daemon snapshots. Different discovery settings can produce a persistent difference on a healthy system. |
+| Interfaces | Scope vendor settings to the client process and refuse conflicting profiles. Verify bidirectional delivery on each test bridge. |
+| Docker | Distinguish namespace identity, shared marker visibility and actual delivery. Shared memory visibility alone cannot establish which transport delivered samples. |
+| Packaging and CI | Check installed distribution and manifest versions together. Run the same command tests with both RMWs and check failure paths in isolated Docker networks. |
+
+[Reproduce the checks](../scenarios/README.md). The matrix covers Linux
+IPv4 and same-vendor sessions. It does not certify a particular robot,
+VPN, firewall, Wi-Fi access point or cross-vendor DDS configuration.

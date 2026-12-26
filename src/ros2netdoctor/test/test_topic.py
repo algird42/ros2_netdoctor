@@ -64,3 +64,14 @@ def test_unknown_liveliness_is_not_failure():
     report = analyze([pub], [pub])
     assert report['issues'] == ['QOS_UNCERTAIN']
     assert topic_status({'local': report}) == 0
+
+
+@pytest.mark.parametrize('change', [
+    {'publishers': True}, {'issues': [None]}, {'issues': ['BAD\nCODE']},
+    {'sample': {'hz': 10}}, {'domain': 0}])
+def test_peer_summary(change):
+    from ros2netdoctor.topic import valid_summary
+    data = dict(domain='0', publishers=1, subscribers=0, publisher_set='opaque',
+                issues=['NO_SUBSCRIBER'], sample=None)
+    assert valid_summary(data)
+    assert not valid_summary(dict(data, **change))

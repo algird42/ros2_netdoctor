@@ -2,6 +2,7 @@
 
 from contextlib import ExitStack
 import hashlib
+import math
 import os
 import re
 import secrets
@@ -17,6 +18,8 @@ from rosidl_runtime_py.utilities import get_message
 
 
 def validate(request):
+    if not isinstance(request, dict) or set(request) != {'name', 'seconds'}:
+        raise ValueError('Invalid topic request')
     name = request.get('name')
     if not isinstance(name, str) or not name.isascii() or len(name) > 240:
         raise ValueError('Expected a fully qualified ROS topic name')
@@ -162,13 +165,31 @@ def summary(report):
                 issues=report['issues'], sample=report['sample'])
 
 
+def valid_summary(data):
+    if not (isinstance(data['domain'], str) and data['domain'].isascii()
+            and data['domain'].isdigit() and isinstance(data['publisher_set'], str)
+            and isinstance(data['issues'], list)
+            and all(isinstance(code, str) and re.fullmatch('[A-Z_]+', code)
+                    for code in data['issues'])
+            and all(type(data[k]) is int and data[k] >= 0 for k in ('publishers', 'subscribers'))):
+        return False
+    sample = data['sample']
+    return sample is None or (
+        isinstance(sample, dict)
+        and set(sample) == {'messages', 'joined', 'left', 'hz', 'mean_header_age_ms'}
+        and all(type(sample[k]) is int and sample[k] >= 0 for k in ('messages', 'joined', 'left'))
+        and all(sample[k] is None or (type(sample[k]) in (int, float)
+                                     and -math.inf < sample[k] < math.inf)
+                for k in ('hz', 'mean_header_age_ms')))
+
+
 def diagnose_topic(request, channel=None):
     local = inspect_topic(request, channel)
     result = dict(topic=request['name'], seconds=request['seconds'], local=local)
     if channel:
         here = summary(local)
         remote = channel.exchange(b'topic_summary', here)
-        if remote.keys() != here.keys():
+        if remote.keys() != here.keys() or not valid_summary(remote):
             raise ValueError('Unexpected agent topic summary')
         result['peer'] = remote
         result['differences'] = [k for k in ('domain', 'publishers', 'subscribers', 'publisher_set')

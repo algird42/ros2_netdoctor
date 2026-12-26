@@ -59,6 +59,12 @@ def session(channel, port, request=None, device=None, sweep=None):
         return diagnose_topic(request, channel)
     here = probe(channel, port, device)
     there = channel.exchange(b'results', here)
+    for group in ('sent', 'received'):
+        values = there.get(group)
+        if not isinstance(values, dict) or set(values) != set(CHECKS) or any(
+                type(v) is not bool and not (group == 'received' and v is None)
+                for v in values.values()):
+            raise ValueError('Invalid peer probe results')
     if channel.out == b'agent':
         here, there = there, here
         local, remote = remote, local

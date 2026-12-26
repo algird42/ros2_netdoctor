@@ -4,6 +4,22 @@ A ROS 2 CLI extension for diagnosing communication between a robot and a worksta
 Use `local` to inspect network interfaces, Linux routing and DDS settings without sending
 probe traffic, starting an agent or changing system configuration.
 
+## Version 1.0.0
+
+[Changelog](src/ros2netdoctor/CHANGELOG.rst) · [Release checks](scenarios/README.md) · [Design and audit](docs/design.md)
+
+The tested platform is Ubuntu 24.04, ROS 2 Jazzy and Python 3.12.
+Use the same Network Doctor version on both ends of a peer session.
+
+| RMW | Client interface selection | Docker UDP comparison |
+| --- | --- | --- |
+| `rmw_fastrtps_cpp` | Fast DDS 2 UDPv4 whitelist | When both workers use Fast DDS |
+| `rmw_cyclonedds_cpp` | Cyclone DDS NetworkInterface address | Skipped |
+
+Both run the same graph, topic, monitor, agent and payload checks. CI tests
+each vendor separately. Mixed-vendor pairs, other ROS distributions and
+physical network performance are outside this matrix.
+
 ## Quick start
 
 Use Bash on Ubuntu 24.04 with ROS 2 Jazzy, ros2cli, rclpy, colcon,
@@ -20,6 +36,25 @@ ros2 netdoctor local --peer 192.0.2.10 --show-addresses
 
 The script prioritizes Ubuntu's Python in the current shell and loads the
 workspace overlay when available. No Docker daemon or root privileges are required.
+
+### Select Cyclone DDS
+
+Install the optional RMW once, then select it in each shell before starting
+the agent, clients and application nodes.
+
+```bash
+sudo apt install ros-jazzy-rmw-cyclonedds-cpp
+source scripts/env.bash
+export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
+ros2 netdoctor local --json
+ros2 netdoctor daemon
+```
+
+Check the `rmw` field. A running CLI daemon may still use the previous RMW.
+If you intend to switch that daemon, run `ros2 daemon stop` followed by
+`ros2 daemon start` in the selected environment. Existing application nodes
+keep their original middleware. To return to Fast DDS, set
+`RMW_IMPLEMENTATION=rmw_fastrtps_cpp` before starting new processes.
 
 ## Live network monitor
 
@@ -220,12 +255,12 @@ ros2 netdoctor interfaces --interface eth0 --peer 192.0.2.10 --pin-dds
 The client binds its TCP and UDP probe sockets to the requested device
 with SO_BINDTODEVICE. No automatic fallback is attempted. The agent keeps
 its own routing configuration. By default ROS uses its normal middleware
-settings and may use a different interface. The optional `--pin-dds` requests
-a temporary client-only Fast DDS 2 UDPv4 profile for Jazzy, allowing just
-the selected address and disabling built-in transports including shared
-memory. It refuses conflicting profile settings detected in the environment
-or working directory. The file is removed on exit. The report indicates
-a profile request, not packet-level verification of DDS traffic.
+settings and may use a different interface. The optional `--pin-dds` requests a temporary client-only profile.
+Fast DDS uses UDPv4 with the selected address and disables built-in transports.
+Cyclone DDS receives an inline `CYCLONEDDS_URI` selecting the address.
+The command refuses existing vendor profile overrides and restores the
+environment on exit. The report records the request. Packet capture is
+needed to prove the path of individual DDS packets.
 
 Local exit 1 means a loop test failed. In peer mode exit 1 means at least
 one directional check did not pass. Exit 2 indicates a selection, setup,
@@ -405,10 +440,7 @@ build a temporary Jazzy image and check matching domains, different domains
 and wrong keys on an isolated bridge. Run `bash scripts/docker-topic-test.bash`
 for six topic scenarios including incompatible QoS and unequal visibility. No host ports are published.
 
-## Roadmap
-
-1. Compare two local reports offline, starting with domain and discovery settings.
-2. Stabilize the CLI and document the release compatibility matrix.
+## Contributing
 
 See the [design](docs/design.md), [test scenarios](scenarios/README.md)
 and [workload profiles](profiles/README.md). Contributions with reproducible

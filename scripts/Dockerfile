@@ -1,4 +1,5 @@
-FROM ros:jazzy-ros-base
+ARG BASE_IMAGE=ros:jazzy-ros-base
+FROM ${BASE_IMAGE}
 SHELL ["/bin/bash", "-c"]
 WORKDIR /ws
 COPY ros2netdoctor src/ros2netdoctor

@@ -10,9 +10,10 @@ cleanup() {
     docker image rm "$image" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
-docker build -q -t "$image" -f scripts/Dockerfile src
+export RMW_IMPLEMENTATION="${RMW_IMPLEMENTATION:-rmw_fastrtps_cpp}"
+docker build --build-arg BASE_IMAGE="${BASE_IMAGE:-ros:jazzy-ros-base}" -q -t "$image" -f scripts/Dockerfile src
 for link in a b; do docker network create --internal "$prefix-$link" >/dev/null; done
-docker run -d --name "$prefix-client" --network "$prefix-a" -e ROS_DOMAIN_ID=41 \
+docker run -d --name "$prefix-client" --network "$prefix-a" -e RMW_IMPLEMENTATION -e ROS_DOMAIN_ID=41 \
     --entrypoint sleep "$image" 240 >/dev/null
 docker network connect "$prefix-b" "$prefix-client"
 client() {
@@ -28,7 +29,7 @@ import psutil, sys
 print(next(k for k, values in psutil.net_if_addrs().items()
            if any(a.address == sys.argv[1] for a in values)))' "$device_ip")
     docker run -d --name "$prefix-agent" --network "$prefix-$link" -e NETDOCTOR_KEY \
-        -e ROS_DOMAIN_ID=41 "$image" agent --bind 0.0.0.0 --timeout 20 >/dev/null
+        -e RMW_IMPLEMENTATION -e ROS_DOMAIN_ID=41 "$image" agent --bind 0.0.0.0 --timeout 20 >/dev/null
     for _ in {1..50}; do
         if docker logs "$prefix-agent" 2>&1 | grep -q '^Ready'; then break; fi
         sleep 0.2
@@ -49,10 +50,13 @@ print(next(k for k, values in psutil.net_if_addrs().items()
     }
     python3 - "$device" "$output" <<'PY'
 import json
+import os
 import sys
 data = json.loads(sys.argv[2])
 assert data['device'] == sys.argv[1]
-assert data['dds_selection'] == 'fastdds_udp_profile_requested'
+expected = {'rmw_fastrtps_cpp': 'fastdds_udp_profile_requested',
+            'rmw_cyclonedds_cpp': 'cyclonedds_interface_profile_requested'}
+assert data['dds_selection'] == expected[os.environ['RMW_IMPLEMENTATION']]
 row, = data['interfaces']
 assert 'ipv4' not in row
 assert row['udp_local'] == row['multicast_local'] == 'PASS'

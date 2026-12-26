@@ -110,13 +110,23 @@ def findings(rows, routes):
 @contextmanager
 def udp_profile(address):
     """Scope an opt-in UDP transport whitelist to this CLI invocation."""
-    if not rclpy.get_rmw_implementation_identifier().startswith('rmw_fastrtps'):
-        raise ValueError('--pin-dds requires Fast DDS on Jazzy')
+    ip = ipaddress.IPv4Address(address)
+    rmw = rclpy.get_rmw_implementation_identifier()
+    if rmw == 'rmw_cyclonedds_cpp':
+        if os.getenv('CYCLONEDDS_URI'):
+            raise ValueError('Existing Cyclone DDS settings detected. Omit --pin-dds.')
+        xml = (f'<CycloneDDS><Domain Id="any"><General><Interfaces>'
+               f'<NetworkInterface address="{ip}"/>'
+               '</Interfaces></General></Domain></CycloneDDS>')
+        with profile_environment('CYCLONEDDS_URI', xml):
+            yield 'cyclonedds_interface_profile_requested'
+        return
+    if not rmw.startswith('rmw_fastrtps'):
+        raise ValueError('--pin-dds requires Fast DDS or Cyclone DDS on Jazzy')
     if any(os.getenv(k) for k in ('FASTRTPS_DEFAULT_PROFILES_FILE', 'FASTDDS_DEFAULT_PROFILES_FILE',
                                   'FASTDDS_BUILTIN_TRANSPORTS', 'SKIP_DEFAULT_XML')) or \
             Path('DEFAULT_FASTRTPS_PROFILES.xml').exists():
         raise ValueError('Existing Fast DDS settings detected. Omit --pin-dds.')
-    ip = ipaddress.IPv4Address(address)
     with tempfile.TemporaryDirectory(prefix='netdoctor-') as directory:
         path = Path(directory) / 'transport.xml'
         path.write_text(f"""<profiles xmlns="http://www.eprosima.com/XMLSchemas/fastRTPS_Profiles">
@@ -128,16 +138,21 @@ def udp_profile(address):
   <userTransports><transport_id>netdoctor_udp</transport_id></userTransports>
   <useBuiltinTransports>false</useBuiltinTransports>
 </rtps></participant></profiles>""")
-        key = 'FASTRTPS_DEFAULT_PROFILES_FILE'
-        old = os.environ.get(key)
-        os.environ[key] = str(path)
-        try:
-            yield
-        finally:
-            if old is None:
-                os.environ.pop(key, None)
-            else:
-                os.environ[key] = old
+        with profile_environment('FASTRTPS_DEFAULT_PROFILES_FILE', str(path)):
+            yield 'fastdds_udp_profile_requested'
+
+
+@contextmanager
+def profile_environment(key, value):
+    old = os.environ.get(key)
+    os.environ[key] = value
+    try:
+        yield
+    finally:
+        if old is None:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = old
 
 
 def diagnose(args):
@@ -165,9 +180,9 @@ def diagnose(args):
         report['device'] = args.interface
         report['dds_selection'] = 'automatic'
         if args.pin_dds:
-            with udp_profile(args.source):
+            with udp_profile(args.source) as selection:
                 report['peer'] = execute(args)
-            report['dds_selection'] = 'fastdds_udp_profile_requested'
+            report['dds_selection'] = selection
         else:
             report['peer'] = execute(args)
     return report

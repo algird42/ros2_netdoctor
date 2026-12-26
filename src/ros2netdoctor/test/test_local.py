@@ -32,3 +32,10 @@ def test_restricted_environment(monkeypatch):
 
     monkeypatch.setattr('psutil.net_if_stats', denied)
     assert snapshot({})['interfaces_up'] is None
+
+
+def test_unexpected_route_json(monkeypatch):
+    from types import SimpleNamespace
+    from ros2netdoctor.network import route
+    monkeypatch.setattr('subprocess.run', lambda *a, **kw: SimpleNamespace(stdout=b'[null]'))
+    assert route(False) is None

@@ -59,7 +59,8 @@ def validate(request):
 def metrics(size, count, received, seconds, rtts):
     """RTT samples are milliseconds. Percentiles use nearest rank."""
     values = sorted(rtts)
-    if not 0 <= len(values) <= received <= count or not math.isfinite(seconds) or seconds <= 0:
+    if (type(received) is not int or not 0 <= len(values) <= received <= count
+            or not math.isfinite(seconds) or seconds <= 0):
         raise ValueError('Inconsistent sweep counters')
 
     def percentile(p):
@@ -73,6 +74,23 @@ def metrics(size, count, received, seconds, rtts):
                 goodput_mbps=round(size * received * 8 / seconds / 1e6, 6),
                 rtt_p50_ms=percentile(50), rtt_p95_ms=percentile(95), rtt_p99_ms=percentile(99),
                 jitter_ms=round(pstdev(values), 3) if len(values) > 1 else None)
+
+
+def validate_metrics(row, count, received):
+    acks = row.get('acks')
+    if type(acks) is not int or not 0 <= acks <= received:
+        raise ValueError('Invalid sweep acknowledgments')
+    # Rebuild invariant fields from the plan and our own receiver count.
+    expected = metrics(8, count, received, 1, [0] * acks)
+    if row.keys() != expected.keys():
+        raise ValueError('Invalid sweep metrics')
+    measured = {'actual_hz', 'goodput_mbps', 'rtt_p50_ms', 'rtt_p95_ms', 'rtt_p99_ms', 'jitter_ms'}
+    for key, value in row.items():
+        if key not in measured or expected[key] is None:
+            if type(value) is not type(expected[key]) or value != expected[key]:
+                raise ValueError('Inconsistent sweep metrics')
+        elif type(value) not in (float, int) or not 0 <= value < math.inf:
+            raise ValueError('Invalid sweep measurement')
 
 
 class Link:
@@ -152,8 +170,10 @@ def trial(channel, executor, link, index, size, count, rate):
         result = metrics(size, count, remote['received'], seconds, link.rtts.values())
         channel.exchange(phase + b'metrics', result)
     else:
-        channel.exchange(phase + b'counts', {'received': len(link.seen - {0})})
+        received = len(link.seen - {0})
+        channel.exchange(phase + b'counts', {'received': received})
         result = channel.exchange(phase + b'metrics', {})
+        validate_metrics(result, count, received)
     link.row = None
     return result
 
@@ -183,6 +203,8 @@ def run(channel, request, local, remote):
             executor.spin_once(timeout_sec=0.05)
         ready = [link.ready() for link in links.values()]
         other = channel.exchange(b'sweep/matched', {'ready': ready})['ready']
+        if not isinstance(other, list) or any(type(flag) is not bool for flag in other):
+            raise ValueError('Invalid sweep readiness')
         matched = {key: a and b for key, a, b in zip(links, ready, other, strict=True)}
         for i, size in enumerate(request['sizes']):
             for d in directions:

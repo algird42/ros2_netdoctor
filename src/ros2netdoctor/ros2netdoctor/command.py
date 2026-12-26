@@ -106,7 +106,7 @@ class NetworkDoctor(CommandExtension):
         links.add_argument('--peer', dest='host', type=ipaddress.IPv4Address,
                            help='Run an authenticated test over --interface')
         links.add_argument('--pin-dds', action='store_true',
-                           help='Use a temporary Fast DDS 2 UDP profile for the client')
+                           help='Request a client interface profile for Fast DDS 2 or Cyclone DDS')
         daemon = actions.add_parser('daemon', help='Compare the running CLI daemon with direct discovery')
         daemon.add_argument('--duration', type=int, choices=range(1, 11), default=5,
                             help='Observation window in seconds (default 5)')
@@ -140,6 +140,13 @@ class NetworkDoctor(CommandExtension):
             action.add_argument('--json', action='store_true', help='Print JSON')
 
     def main(self, *, parser, args):
+        from rclpy.executors import ExternalShutdownException
+        try:
+            return self.dispatch(parser, args)
+        except (KeyboardInterrupt, ExternalShutdownException):
+            return 130
+
+    def dispatch(self, parser, args):
         if args.action == 'monitor':
             from .monitor import run_monitor
             return run_monitor(args)

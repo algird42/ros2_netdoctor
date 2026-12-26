@@ -95,3 +95,18 @@ def test_bind_device():
     with socket.socket() as sock:
         bind_device(sock, 'lo')
         assert sock.getsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, 16) == b"lo" + bytes(1)
+
+
+def test_cyclone_profile(monkeypatch):
+    monkeypatch.setattr(links.rclpy, 'get_rmw_implementation_identifier', lambda: 'rmw_cyclonedds_cpp')
+    monkeypatch.delenv('CYCLONEDDS_URI', raising=False)
+    with links.udp_profile('192.0.2.4') as selection:
+        assert selection == 'cyclonedds_interface_profile_requested'
+        xml = ElementTree.fromstring(os.environ['CYCLONEDDS_URI'])
+        assert xml.find('./Domain/General/Interfaces/NetworkInterface').get('address') == '192.0.2.4'
+    assert 'CYCLONEDDS_URI' not in os.environ
+    monkeypatch.setenv('CYCLONEDDS_URI', 'file:///existing.xml')
+    with pytest.raises(ValueError, match='Existing Cyclone'):
+        with links.udp_profile('192.0.2.4'):
+            pytest.fail('Existing profile overridden')
+    assert os.environ['CYCLONEDDS_URI'] == 'file:///existing.xml'
