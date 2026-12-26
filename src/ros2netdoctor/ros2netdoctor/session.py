@@ -58,6 +58,12 @@ class Channel:
         return result
 
 
+def bind_device(sock, device):
+    if not hasattr(socket, 'SO_BINDTODEVICE'):
+        raise ValueError('Binding to a device requires Linux')
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, device.encode() + b'\0')
+
+
 def connect(args, key, run):
     if args.action == 'agent':
         with socket.socket() as listener:
@@ -67,6 +73,13 @@ def connect(args, key, run):
             listener.settimeout(args.timeout)
             print(f'Ready on {args.bind}:{args.port} for one session', file=sys.stderr, flush=True)
             conn, _ = listener.accept()
+    elif args.action == 'interfaces':
+        with socket.socket() as conn:
+            conn.settimeout(5)
+            bind_device(conn, args.interface)
+            conn.bind((args.source, 0))
+            conn.connect((str(args.host), args.port))
+            return run(Channel(conn, key, False), args.port)
     else:
         conn = socket.create_connection((str(args.host), args.port), timeout=5)
     with conn:

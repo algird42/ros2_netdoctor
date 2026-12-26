@@ -35,7 +35,7 @@ def direction(sender, receiver):
     return result
 
 
-def session(channel, port, request=None):
+def session(channel, port, request=None, device=None):
     local = settings()
     outbound = dict(local, topic=request) if request else local
     remote = channel.exchange(b'settings', outbound)
@@ -49,7 +49,7 @@ def session(channel, port, request=None):
         if not isinstance(request, dict):
             raise ValueError('Invalid topic request')
         return diagnose_topic(request, channel)
-    here = probe(channel, port)
+    here = probe(channel, port, device)
     there = channel.exchange(b'results', here)
     if channel.out == b'agent':
         here, there = there, here
@@ -91,7 +91,8 @@ def execute(args):
     key = os.environ.get('NETDOCTOR_KEY', '').encode()
     if len(key) < 32:
         raise ValueError('Set NETDOCTOR_KEY on both hosts to the same random key (at least 32 bytes).')
-    return connect(args, key, lambda channel, port: session(channel, port, request))
+    device = getattr(args, 'interface', None)
+    return connect(args, key, lambda channel, port: session(channel, port, request, device))
 
 
 def run_peer(args):

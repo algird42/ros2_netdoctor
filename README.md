@@ -21,6 +21,57 @@ ros2 netdoctor local --peer 192.0.2.10 --show-addresses
 The script prioritizes Ubuntu's Python in the current shell and loads the
 workspace overlay when available. No Docker daemon or root privileges are required.
 
+## Check network interfaces on Linux
+
+```bash
+ros2 netdoctor interfaces
+ros2 netdoctor interfaces --interface wlp1s0 --show-addresses
+ros2 netdoctor interfaces --interface tun0 --json
+```
+
+The default test uses the first IPv4 address of each active link. UDP sends
+a random token to the same local address. Multicast joins 239.255.77.77 on
+the chosen address and checks local delivery with TTL 0. Joining a group
+can generate membership traffic. A local PASS proves only self-delivery.
+Down links, links without IPv4 and multicast-disabled links skip the
+inapplicable probes. UNKNOWN indicates an unavailable check. Wi-Fi and bridge
+labels use sysfs. Tunnel detection is heuristic. IPs are hidden by default.
+
+Compare the main IPv4 default routes with the policy-selected route for
+239.255.0.1. The oif column shows the result when the output device is
+specified. Different routes can be intentional. The route lookup requires
+iproute2 and does not reveal the actual route selected by DDS.
+
+### Test one link against an agent
+
+Set the shared key and start an agent on the peer as described under
+[Test two peers](#test-two-peers). Use the actual interface and peer address:
+
+```bash
+ros2 netdoctor interfaces --interface eth0 --peer 192.0.2.10 --json
+# Restart the single-use agent before this second test.
+ros2 netdoctor interfaces --interface eth0 --peer 192.0.2.10 --pin-dds
+```
+
+The client binds its TCP and UDP probe sockets to the requested device
+with SO_BINDTODEVICE. No automatic fallback is attempted. The agent keeps
+its own routing configuration. By default ROS uses its normal middleware
+settings and may use a different interface. The optional `--pin-dds` requests
+a temporary client-only Fast DDS 2 UDPv4 profile for Jazzy, allowing just
+the selected address and disabling built-in transports including shared
+memory. It refuses conflicting profile settings detected in the environment
+or working directory. The file is removed on exit. The report indicates
+a profile request, not packet-level verification of DDS traffic.
+
+Local exit 1 means a loop test failed. In peer mode exit 1 means at least
+one directional check did not pass. Exit 2 indicates a selection, setup,
+connection or authentication error. Inspect individual UNKNOWN and SKIP
+states even on exit 0.
+
+Run `bash scripts/docker-interfaces-test.bash` to test a dual-homed client
+on two isolated Docker networks, including an unreachable link. The minimal
+Jazzy container can run socket tests without the optional ip route output.
+
 ## Compare daemon and direct discovery
 
 ```bash

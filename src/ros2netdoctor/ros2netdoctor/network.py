@@ -34,9 +34,11 @@ def interfaces(show):
     return rows
 
 
-def route(show, target=None):
+def route(show, target=None, device=None):
     command = ['ip', '-j', '-4', 'route']
     command += ['get', str(ipaddress.IPv4Address(target))] if target else ['show', 'default']
+    if device:
+        command += ['oif', device]
     try:
         result = subprocess.run(command, capture_output=True, timeout=2, check=True)
         entries = json.loads(result.stdout)

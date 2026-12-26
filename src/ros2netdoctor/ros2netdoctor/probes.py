@@ -9,14 +9,16 @@ import rclpy.executors
 from rclpy.context import Context
 from std_msgs.msg import String
 
-from .session import mac
+from .session import bind_device, mac
 
 GROUP = '239.255.77.77'
 CHECKS = ('udp', 'multicast', 'ros_match', 'ros_message')
 
 
-def datagram(stack, local, port, multicast):
+def datagram(stack, local, port, multicast, device=None):
     sock = stack.enter_context(socket.socket(socket.AF_INET, socket.SOCK_DGRAM))
+    if device:
+        bind_device(sock, device)
     sock.setblocking(False)
     if multicast:
         interface = socket.inet_aton(local[0])
@@ -31,7 +33,7 @@ def datagram(stack, local, port, multicast):
     return sock
 
 
-def probe(channel, port):
+def probe(channel, port, device=None):
     with ExitStack() as stack:
         local, remote = channel.sock.getsockname(), channel.sock.getpeername()
         received = dict.fromkeys(CHECKS, False)
@@ -39,7 +41,7 @@ def probe(channel, port):
         sockets = {}
         for kind, dest in [('udp', remote), ('multicast', (GROUP, port + 1))]:
             try:
-                sock = datagram(stack, local, port, kind == 'multicast')
+                sock = datagram(stack, local, port, kind == 'multicast', device)
                 sockets[kind] = (sock, dest)
             except OSError:
                 received[kind] = None

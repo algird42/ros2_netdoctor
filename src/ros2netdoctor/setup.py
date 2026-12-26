@@ -2,7 +2,7 @@ from setuptools import setup
 
 setup(
     name='ros2netdoctor',
-    version='0.5.0',
+    version='0.6.0',
     packages=['ros2netdoctor'],
     data_files=[
         ('share/ament_index/resource_index/packages', ['resource/ros2netdoctor']),
