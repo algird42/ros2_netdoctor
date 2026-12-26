@@ -21,6 +21,49 @@ ros2 netdoctor local --peer 192.0.2.10 --show-addresses
 The script prioritizes Ubuntu's Python in the current shell and loads the
 workspace overlay when available. No Docker daemon or root privileges are required.
 
+## Compare daemon and direct discovery
+
+```bash
+ros2 netdoctor daemon
+ros2 netdoctor daemon --duration 10 --include-hidden --json
+```
+
+The command queries the existing local ros2cli daemon for the current
+`ROS_DOMAIN_ID` and creates a temporary, independent rclpy participant.
+It never starts, restarts or stops the daemon. Like other daemon queries,
+it refreshes the idle timer. The participant can generate discovery traffic
+and standard ROS topics such as `/parameter_events`.
+
+The observation window is 1–10 seconds (default 5). At the midpoint and end,
+the command compares fully qualified node names (including duplicate counts),
+topic name/type pairs and service name/type pairs. Hidden names are excluded
+unless requested. The observer node itself is excluded in both views.
+Counts describe the last snapshot. `first_visible_node_ms` measures time
+from observer creation until the first non-hidden node is seen, including
+local startup. A null value means none was observed.
+
+| Finding | Interpretation |
+| --- | --- |
+| NO_DAEMON | No listener for this domain. Direct discovery still runs. |
+| GRAPH_CHANGED | A difference appeared in just one snapshot. |
+| GRAPH_MISMATCH | The same difference was present in both snapshots. |
+| RMW_MISMATCH | The daemon launch tag differs from the loaded RMW. |
+| DAEMON_UNREACHABLE / DAEMON_READ_FAILED / DAEMON_API_UNAVAILABLE | The comparison could not complete. |
+
+A persistent difference can reflect discovery policy, startup time or a
+changing graph. Repeat with a longer window before deciding to restart anything.
+Daemon RMW and other domains are best-effort hints from same-user Jazzy
+process launch tags on Linux. Missing or ambiguous RMW evidence stays unknown.
+Other domains are independent, so their presence alone is not an error.
+
+Exit 0 covers agreement, transient changes and a stopped daemon. Exit 1
+indicates a persistent graph or RMW difference. Exit 2 indicates an error.
+Use the JSON `status` field if your workflow requires a running daemon.
+
+Run `bash scripts/docker-daemon-test.bash` to test a stopped daemon, agreement,
+a different domain and deliberately disabled daemon discovery inside one
+disposable container. No host daemon is changed.
+
 ## Diagnose a topic
 
 ```bash

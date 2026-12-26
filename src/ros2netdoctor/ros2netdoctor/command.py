@@ -87,6 +87,11 @@ class NetworkDoctor(CommandExtension):
                            help='Include IP addresses and gateways in the report')
         local.add_argument('--peer', type=ipaddress.IPv4Address,
                            help='Look up the kernel route to an IPv4 address offline')
+        daemon = actions.add_parser('daemon', help='Compare the running CLI daemon with direct discovery')
+        daemon.add_argument('--duration', type=int, choices=range(1, 11), default=5,
+                            help='Observation window in seconds (default 5)')
+        daemon.add_argument('--include-hidden', action='store_true',
+                            help='Include hidden graph names')
         agent = actions.add_parser('agent', help='Accept one authenticated test')
         agent.add_argument('--bind', type=ipaddress.IPv4Address, default='127.0.0.1')
         agent.add_argument('--timeout', type=int, default=60, help='Seconds to wait for a client')
@@ -102,10 +107,13 @@ class NetworkDoctor(CommandExtension):
         mode.add_argument('--graph-only', action='store_true', help='Do not subscribe')
         for action in (agent, test, topic):
             action.add_argument('--port', type=int, default=45800)
-        for action in (local, agent, test, topic):
+        for action in (local, daemon, agent, test, topic):
             action.add_argument('--json', action='store_true', help='Print JSON')
 
     def main(self, *, parser, args):
+        if args.action == 'daemon':
+            from .daemon import run_daemon
+            return run_daemon(args)
         if args.action != 'local':
             from .peer import run_peer
             if not 1024 <= args.port <= 65534:
