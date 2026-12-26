@@ -87,6 +87,11 @@ class NetworkDoctor(CommandExtension):
                            help='Include IP addresses and gateways in the report')
         local.add_argument('--peer', type=ipaddress.IPv4Address,
                            help='Look up the kernel route to an IPv4 address offline')
+        docker = actions.add_parser('docker', help='Inspect local Docker network, IPC and shared memory')
+        docker.add_argument('container', nargs='?', help='Name or ID (default: list running containers)')
+        docker.add_argument('--probe', action='store_true', help='Run a Python namespace and /dev/shm test')
+        docker.add_argument('--ros-test', action='store_true',
+                            help='Include --probe and test ROS 2 delivery with temporary nodes')
         links = actions.add_parser('interfaces', help='Compare IPv4 interfaces and test a selected link')
         links.add_argument('--interface', metavar='NAME', help='Limit checks to one interface')
         links.add_argument('--show-addresses', action='store_true', help='Include local IPv4 addresses')
@@ -114,10 +119,13 @@ class NetworkDoctor(CommandExtension):
         mode.add_argument('--graph-only', action='store_true', help='Do not subscribe')
         for action in (agent, test, topic, links):
             action.add_argument('--port', type=int, default=45800)
-        for action in (local, daemon, agent, test, topic, links):
+        for action in (local, daemon, agent, test, topic, links, docker):
             action.add_argument('--json', action='store_true', help='Print JSON')
 
     def main(self, *, parser, args):
+        if args.action == 'docker':
+            from .docker import run_docker
+            return run_docker(args)
         if args.action == 'interfaces':
             from .interfaces import run_interfaces
             return run_interfaces(args)

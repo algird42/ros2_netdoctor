@@ -21,6 +21,62 @@ ros2 netdoctor local --peer 192.0.2.10 --show-addresses
 The script prioritizes Ubuntu's Python in the current shell and loads the
 workspace overlay when available. No Docker daemon or root privileges are required.
 
+## Diagnose a Docker container on Linux
+
+Run from the host with Docker CLI access to a local Linux engine. Replace
+`robot` with the name or ID of a trusted container.
+
+```bash
+ros2 netdoctor docker
+ros2 netdoctor docker robot --json
+ros2 netdoctor docker robot --probe
+ros2 netdoctor docker robot --ros-test --json
+```
+
+The first two commands inspect metadata only. The default list includes
+running containers. It reports network mode, number of networks, IPC mode
+and configured shared memory size. It does not dump environment variables
+or mounts. Docker access is privileged. No Docker socket is mounted into
+the target by this command.
+
+**Shared memory check.** `--probe` runs a short Python 3 process with
+`docker exec` as the configured container user. It compares Linux network and
+IPC namespace IDs with the host. It also checks the actual capacity and
+available space of /dev/shm and tries to read a fresh 32-byte random marker
+through a read-only memory mapping. The host removes its temporary file
+afterwards. A shared IPC namespace and a shared /dev/shm mount are separate
+observations. Permissions can make the result unknown.
+
+**ROS delivery check.** `--ros-test` includes the probe and starts temporary
+Python nodes on the host and in the container. It requires Bash, rclpy and
+std_msgs on both sides. The worker sources /opt/ros/$ROS_DISTRO/setup.bash
+when available. It uses the container's exec environment, which may differ
+from an application's launch environment. No agent or installed copy of
+Network Doctor is needed inside the container.
+
+Each trial sends small strings on unique topics in both directions for
+five seconds. Each side reports its own subscription match and receipt.
+With Fast DDS on both sides a second pair of processes requests UDPv4 through
+temporary Fast DDS 2 XML profiles. No settings are applied to existing nodes.
+The `fastdds_shm_mapped` field reports whether the worker observed an
+identifiable Fast DDS mapping in /proc/self/maps. This does not establish
+which transport carried any particular message. The LOCALHOST discovery
+policy in [Jazzy rmw_fastrtps](https://github.com/ros2/rmw_fastrtps/blob/jazzy/rmw_fastrtps_shared_cpp/src/participant.cpp)
+can add SHM even with a UDP profile.
+
+If matching succeeds but delivery fails with private IPC and returns with
+UDP, inspect transport settings and memory visibility. Host IPC reduces
+isolation. The tool never changes existing container settings.
+Exit 1 indicates failed default delivery, a full SHM mount or an unexpected
+mount mismatch. Exit 2 indicates an unavailable probe, CLI or control error.
+Other findings are advisory. Review the UDP comparison separately.
+
+To reproduce the Host/Bridge × private/host IPC matrix, build the workspace
+and run `bash scripts/docker-doctor-test.bash` on a Linux Docker host with
+the `ros:jazzy-ros-base` image. The test creates disposable non-root
+containers, uses ROS domain 87 with SUBNET discovery and exercises host
+network and IPC sharing. Run it only on a trusted test host.
+
 ## Check network interfaces on Linux
 
 ```bash
